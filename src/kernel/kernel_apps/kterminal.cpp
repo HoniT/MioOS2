@@ -16,12 +16,14 @@
 #include <cpu.hpp>
 #include <registry/system_topology_registry.hpp>
 #include <mm/pmm.hpp>
+#include <power/power.hpp>
 
 util::String KTerminal::curr_input{};
 
 cmnd_info_t KTerminal::cmnd_infos[] = {
     cmnd_info_t("sysfetch", sysfetch),
-    cmnd_info_t("help", help)
+    cmnd_info_t("help", help),
+    cmnd_info_t("shutdown", shutdown)
 };
 
 static void new_terminal_line() {
@@ -119,6 +121,12 @@ bool KTerminal::help(const util::List<util::String>& args) {
     
     for (cmnd_info_t cmd : cmnd_infos)
         kprintf("- %s\n", cmd.cmnd_name);
+    
+    return true;
+}
+
+bool KTerminal::shutdown(const util::List<util::String>& args) {
+    pwr::PowerManager::shutdown();
     
     return true;
 }

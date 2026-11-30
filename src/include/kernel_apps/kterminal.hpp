@@ -31,6 +31,7 @@ private:
 
     static bool sysfetch(const util::List<util::String>& args);
     static bool help(const util::List<util::String>& args);
+    static bool shutdown(const util::List<util::String>& args);
 
 public:
     static void start_terminal();

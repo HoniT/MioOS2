@@ -62,6 +62,8 @@ private:
     util::Queue<key_event_t> queue = util::Queue<key_event_t>();
     util::IrqSpinlock queue_lock;
 
+    uint8_t scancode_set = 2;
+
     static const constexpr char lowercase_map[128] = {
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, '\t', '`', 0,
         0, 0, 0, 0, 0, 'q', '1', 0, 0, 0, 'z', 's', 'a', 'w', '2', 0,

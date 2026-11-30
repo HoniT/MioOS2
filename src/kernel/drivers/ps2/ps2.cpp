@@ -177,43 +177,75 @@ static bool ps2_send_to_port(uint8_t port, uint8_t byte) {
 ps2_device_type_t PS2Controller::reset_and_identify_device(uint8_t port) {
     flush();
 
-    if (!ps2_send_to_port(port, 0xFF)) return PS2_DEV_NONE;
+    bool reset_ok = false;
+    for (int attempt = 0; attempt < 3; attempt++) {
+        if (!ps2_send_to_port(port, 0xFF)) {
+            return PS2_DEV_NONE;
+        }
 
-    if (!wait_read(5000) || inb(PS2_DATA_PORT) != 0xFA) {
-        return PS2_DEV_NONE; // No response or NACK -> unpopulated port
+        if (!wait_read(100000)) {
+            break; // Timeout waiting for ACK -> fall back to Identify
+        }
+
+        uint8_t ack = inb(PS2_DATA_PORT);
+        if (ack == 0xFA) {
+            reset_ok = true;
+            break;
+        } else if (ack != 0xFE) {
+            return PS2_DEV_NONE;
+        }
+        // Received 0xFE (Resend) -> retry
     }
 
-    // Expect Self-Test Pass (0xAA)
-    if (!wait_read(spin_limit_long)) return PS2_DEV_NONE;
-    uint8_t test_byte = inb(PS2_DATA_PORT);
-    
-    if (test_byte == 0xFC) {
-        // Self-test failed -> ignore device
-        return PS2_DEV_NONE; 
-    } else if (test_byte != 0xAA) {
-        return PS2_DEV_NONE;
+    if (reset_ok) {
+        // Expect Self-Test Pass (0xAA)
+        if (!wait_read(spin_limit_long)) {
+            return PS2_DEV_NONE;
+        }
+        uint8_t test_byte = inb(PS2_DATA_PORT);
+        
+        if (test_byte == 0xFC) {
+            // Self-test failed -> ignore device
+            return PS2_DEV_NONE; 
+        } else if (test_byte != 0xAA) {
+            return PS2_DEV_NONE;
+        }
+    } else {
     }
 
     uint8_t id1 = 0xFF;
-    if (wait_read(1000)) {
+    bool identify_acked = false;
+    if (reset_ok && wait_read(5000)) {
         id1 = inb(PS2_DATA_PORT);
+        identify_acked = true;
     } else {
+        // Disable scanning (0xF5) before Identify
+        ps2_send_to_port(port, 0xF5);
+        if (wait_read(100000)) (void)inb(PS2_DATA_PORT);
+
         // Send explicit Identify command (0xF2)
         ps2_send_to_port(port, 0xF2);
-        if (wait_read(5000) && inb(PS2_DATA_PORT) == 0xFA) {
-            if (wait_read(5000)) id1 = inb(PS2_DATA_PORT);
+        if (wait_read(100000)) {
+            uint8_t f2_ack = inb(PS2_DATA_PORT);
+            if (f2_ack == 0xFA) {
+                identify_acked = true;
+                if (wait_read(100000)) id1 = inb(PS2_DATA_PORT);
+            }
         }
     }
 
     // Classify device by ID
-    if (id1 == 0xAB) {
-        if (wait_read(1000)) {
+    if (id1 == 0xAB || id1 == 0xAC) {
+        if (wait_read(10000)) {
             (void)inb(PS2_DATA_PORT); // Consume second byte of multi-byte keyboard ID
         }
         return PS2_DEV_KEYBOARD;
     } else if (id1 == 0x00 || id1 == 0x03 || id1 == 0x04) {
         return PS2_DEV_MOUSE;
-    } else if (id1 == 0x41 || id1 == 0x83) {
+    } else if (id1 == 0x41 || id1 == 0x83 || id1 == 0xC1) {
+        return PS2_DEV_KEYBOARD;
+    } else if (id1 == 0xFF && port == 1) {
+        // Legacy USB SMM emulation (and ancient AT keyboards) often ignore 0xFF/0xF2 on Port 1
         return PS2_DEV_KEYBOARD;
     }
 
@@ -231,7 +263,7 @@ void PS2Controller::init_bus(bool port1_ok, bool port2_ok) {
             // Mous init
         }
     }
-
+    
     if (port2_ok) {
         ps2_device_type_t dev2 = reset_and_identify_device(2);
         if (dev2 == PS2_DEV_MOUSE) {
@@ -274,6 +306,14 @@ void PS2Controller::initialize() {
         }
     }
 
+    // Read the CCB back to see if translation (bit 6) is really off, some firmware keeps it on
+    if (wait_write()) {
+        outb(PS2_COMMAND_PORT, 0x20);
+        if (wait_read()) {
+            translation_active = (inb(PS2_DATA_PORT) & (1 << 6)) != 0;
+        }
+    }
+
     // 5. Perform Controller Self Test
     bool passed_test = self_test();
     if(!passed_test) {
@@ -291,7 +331,7 @@ void PS2Controller::initialize() {
         return;
     }
 
-    // 8. Enabling devices
+    // 8. Enabling devices (keep IRQs disabled until after device identification)
     if (port_status.port1_works) {
         if (!wait_write()) return;
         outb(PS2_COMMAND_PORT, 0xAE);
@@ -308,14 +348,14 @@ void PS2Controller::initialize() {
     if (!wait_read()) return;
     uint8_t ccb = inb(PS2_DATA_PORT);
 
-    // Enable IRQs and ensure clock lines are active
+    // Ensure clock lines are active while keeping IRQs masked during polling
     if (port_status.port1_works) {
-        ccb |= (1 << 0);
+        ccb &= ~(1 << 0);
         ccb &= ~(1 << 4);
     }
 
     if (port_status.port2_works) {
-        ccb |= (1 << 1);
+        ccb &= ~(1 << 1);
         ccb &= ~(1 << 5);
     }
 
@@ -325,10 +365,28 @@ void PS2Controller::initialize() {
     if (!wait_write()) return;
     outb(PS2_DATA_PORT, ccb);
 
-    kprintf(gui::LOG_INFO, "Initialized the PS/2 controller (Is dual channel: %u)\n", is_dual_channel);
+    kprintf(gui::LOG_INFO, "Initialized the PS/2 controller (Is dual channel: %u, translation: %u)\n", is_dual_channel, translation_active);
     
     // 9. Resetting devices
     init_bus(port_status.port1_works, port_status.port2_works);
+
+    // 10. Enabling IRQs now that device initialization is complete
+    flush();
+
+    if (!wait_write()) return;
+    outb(PS2_COMMAND_PORT, 0x20);
+
+    if (!wait_read()) return;
+    ccb = inb(PS2_DATA_PORT);
+
+    if (port_status.port1_works) ccb |= (1 << 0);
+    if (port_status.port2_works) ccb |= (1 << 1);
+
+    if (!wait_write()) return;
+    outb(PS2_COMMAND_PORT, 0x60);
+
+    if (!wait_write()) return;
+    outb(PS2_DATA_PORT, ccb);
 
     initialized = true;
 }
@@ -339,7 +397,7 @@ bool PS2DeviceDriver::send_command_with_ack(uint8_t cmd) {
     while (retries-- > 0) {
         if (!PS2Controller::send_to_port(port, cmd)) continue;
         
-        if (PS2Controller::wait_read()) {
+        if (PS2Controller::wait_read(100000)) {
             uint8_t response = PS2Controller::read_data();
             if (response == 0xFA) return true;      // ACK
             if (response != 0xFE) return false;     // Not Resend (0xFE), fail
@@ -347,4 +405,3 @@ bool PS2DeviceDriver::send_command_with_ack(uint8_t cmd) {
     }
     return false;
 }
-

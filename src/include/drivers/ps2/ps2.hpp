@@ -53,6 +53,8 @@ private:
     static util::Spinlock spinlock;
     
 public:
+    static inline bool translation_active = false;
+
     static bool wait_read(uint32_t limit = spin_limit);
     static bool wait_write(uint32_t limit = spin_limit);
 
