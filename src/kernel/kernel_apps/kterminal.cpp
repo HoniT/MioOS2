@@ -23,7 +23,8 @@ util::String KTerminal::curr_input{};
 cmnd_info_t KTerminal::cmnd_infos[] = {
     cmnd_info_t("sysfetch", sysfetch),
     cmnd_info_t("help", help),
-    cmnd_info_t("shutdown", shutdown)
+    cmnd_info_t("shutdown", shutdown),
+    cmnd_info_t("restart", restart)
 };
 
 static void new_terminal_line() {
@@ -127,6 +128,12 @@ bool KTerminal::help(const util::List<util::String>& args) {
 
 bool KTerminal::shutdown(const util::List<util::String>& args) {
     pwr::PowerManager::shutdown();
+    
+    return true;
+}
+
+bool KTerminal::restart(const util::List<util::String>& args) {
+    pwr::PowerManager::restart();
     
     return true;
 }

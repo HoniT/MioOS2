@@ -26,6 +26,13 @@ void PowerManager::shutdown(uacpi_handle ctx) {
     uacpi_enter_sleep_state_simple(UACPI_SLEEP_STATE_S5);
 }
 
+void PowerManager::restart() {
+    kprintf(RGB_COLOR_RED, "Restarting");
+    KernelTime::delay_us(100000);
+    
+    uacpi_reboot();
+}
+
 void PowerManager::install_sci_handler() {
     uacpi_install_fixed_event_handler(UACPI_FIXED_EVENT_POWER_BUTTON, on_system_powerdown, nullptr);
 }

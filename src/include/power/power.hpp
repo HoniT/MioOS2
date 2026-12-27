@@ -19,6 +19,7 @@ namespace pwr {
         static void install_sci_handler();
 
         static void shutdown(uacpi_handle ctx = 0);
+        static void restart();
     };  
 }; // namespace pwr
 
