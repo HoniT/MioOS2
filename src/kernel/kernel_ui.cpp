@@ -88,6 +88,8 @@ The sensitive data will be stripped away for a production/finished release if th
 
     set_default_gui_section_as_active();
 
+    fb->present();
+
     initialized = true;
 }
 
@@ -152,6 +154,8 @@ void KernelGUI::kputchar(RGBAColor color, const char c, txt_section& sect) {
                 uint8_t* dest = fb_ptr + (y * pitch) + (sect.startX * bpp);
                 memset(dest, 0, row_bytes);
             }
+
+            fb->mark_dirty(sect.startY, sect.endY);
         }
         
         sect.curr_cords.row = sect.max_rows - 1;
@@ -277,4 +281,7 @@ void kvprintf(txt_section* sect, PrintTypes print_type, RGBAColor color, const c
             gui::KernelGUI::kputchar(color, fmt[i], *sect);
         }
     }
+
+    // Show everything this call drew in one go
+    OutputRegistry::get_framebuffer()->present();
 }

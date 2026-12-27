@@ -20,11 +20,8 @@ void* memset(void* dest, uint8_t val, size_t count) {
 void* memcpy(void* dest, const void* src, size_t count) {
     if(dest == nullptr || src == nullptr) return nullptr;
 
-    uint8_t* d = (uint8_t*)dest;
-    const uint8_t* s = (const uint8_t*)src;
-    while (count--) {
-        *d++ = *s++;
-    }
+    void* d = dest;
+    asm volatile("rep movsb" : "+D"(d), "+S"(src), "+c"(count) :: "memory");
     return dest;
 }
 
